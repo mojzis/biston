@@ -467,7 +467,10 @@ fn test_file_level_suppress_excludes_all() {
 #[test]
 fn test_config_glob_suppress() {
     let mut config = config_for_file("suppressed_inline.py");
-    config.suppress = SuppressConfig { files: vec!["suppressed_inline.py".to_owned()] };
+    config.suppress = SuppressConfig {
+        files: vec!["suppressed_inline.py".to_owned()],
+        ..SuppressConfig::default()
+    };
     let report = biston::scan(&fixtures_path(), &config).unwrap();
     assert!(
         report.functions.is_empty(),
@@ -475,6 +478,43 @@ fn test_config_glob_suppress() {
         report.functions.len()
     );
     assert_eq!(report.suppression_stats.config_files, 1);
+}
+
+/// `(left name, right name)` for each reported pair, in report order.
+fn pair_names(report: &biston::report::CloneReport) -> Vec<(&str, &str)> {
+    report
+        .pairs
+        .iter()
+        .map(|p| (report.functions[p.left].name.as_str(), report.functions[p.right].name.as_str()))
+        .collect()
+}
+
+#[test]
+fn constructors_that_only_store_dependencies_pair_up_by_default() {
+    let config = config_for_file("suppressed_functions.py");
+    let report = biston::scan(&fixtures_path(), &config).unwrap();
+    assert_eq!(
+        pair_names(&report),
+        vec![("__init__", "__init__"), ("summarize_orders", "summarize_refunds")],
+        "the fixture must report the constructor pair, or the suppression test proves nothing",
+    );
+    assert_eq!(report.suppression_stats.config_functions, 0);
+}
+
+#[test]
+fn test_config_function_names_suppress_matching_functions() {
+    let mut config = config_for_file("suppressed_functions.py");
+    config.suppress.functions = vec!["__init__".to_owned()];
+    let report = biston::scan(&fixtures_path(), &config).unwrap();
+    let names: Vec<&str> = report.functions.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(
+        names,
+        vec!["summarize_orders", "summarize_refunds"],
+        "only the constructors drop out"
+    );
+    assert_eq!(pair_names(&report), vec![("summarize_orders", "summarize_refunds")]);
+    assert_eq!(report.suppression_stats.config_functions, 2);
+    assert_eq!(report.suppression_stats.inline_functions, 0, "counted as config, not inline");
 }
 
 // --- Focus-file (commit-hook) scan tests ---

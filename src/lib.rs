@@ -38,6 +38,7 @@ struct AtomicSuppressionStats {
     config_files: AtomicUsize,
     file_comments: AtomicUsize,
     inline_functions: AtomicUsize,
+    config_functions: AtomicUsize,
 }
 
 impl AtomicSuppressionStats {
@@ -46,6 +47,7 @@ impl AtomicSuppressionStats {
             config_files: AtomicUsize::new(0),
             file_comments: AtomicUsize::new(0),
             inline_functions: AtomicUsize::new(0),
+            config_functions: AtomicUsize::new(0),
         }
     }
 
@@ -54,6 +56,7 @@ impl AtomicSuppressionStats {
             config_files: self.config_files.load(Ordering::Relaxed),
             file_comments: self.file_comments.load(Ordering::Relaxed),
             inline_functions: self.inline_functions.load(Ordering::Relaxed),
+            config_functions: self.config_functions.load(Ordering::Relaxed),
         }
     }
 }
@@ -406,11 +409,14 @@ fn process_file(
         &config.normalization,
     );
 
-    // Filter out inline-suppressed functions
+    // Filter out functions suppressed by name in config or by an inline comment
     let fragments: Vec<_> = fragments
         .into_iter()
         .filter(|frag| {
-            if suppress::function_has_ignore_comment(
+            if suppress::function_suppressed_by_config(&frag.name, &config.suppress) {
+                counters.config_functions.fetch_add(1, Ordering::Relaxed);
+                false
+            } else if suppress::function_has_ignore_comment(
                 &frag.source_text,
                 &parsed.source,
                 frag.byte_range.start,
