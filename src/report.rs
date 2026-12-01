@@ -333,6 +333,9 @@ fn append_suppression_line(stats: &SuppressionStats, output: &mut String) {
     if stats.inline_functions > 0 {
         parts.push(format!("{} function(s) by inline comment", stats.inline_functions));
     }
+    if stats.config_functions > 0 {
+        parts.push(format!("{} function(s) by config name", stats.config_functions));
+    }
     if !parts.is_empty() {
         let _ = writeln!(output, "Suppressed: {}", parts.join(", "));
     }
@@ -388,11 +391,15 @@ struct JsonSuppressed {
     config_files: usize,
     file_comments: usize,
     inline_functions: usize,
+    config_functions: usize,
 }
 
 impl JsonSuppressed {
     fn is_zero(&self) -> bool {
-        self.config_files == 0 && self.file_comments == 0 && self.inline_functions == 0
+        self.config_files == 0
+            && self.file_comments == 0
+            && self.inline_functions == 0
+            && self.config_functions == 0
     }
 }
 
@@ -474,6 +481,7 @@ pub fn format_json(report: &CloneReport, config: &OutputConfig) -> anyhow::Resul
             config_files: report.suppression_stats.config_files,
             file_comments: report.suppression_stats.file_comments,
             inline_functions: report.suppression_stats.inline_functions,
+            config_functions: report.suppression_stats.config_functions,
         },
     };
     serde_json::to_string_pretty(&json_report).context("failed to serialize JSON report")
@@ -635,7 +643,8 @@ pub fn format_sarif(report: &CloneReport, _config: &OutputConfig) -> anyhow::Res
         cluster_results.chain(sarif_containment_results(report)).collect();
 
     let stats = &report.suppression_stats;
-    let total_suppressed = stats.config_files + stats.file_comments + stats.inline_functions;
+    let total_suppressed =
+        stats.config_files + stats.file_comments + stats.inline_functions + stats.config_functions;
 
     let mut run = serde_json::json!({
         "tool": {
@@ -653,7 +662,8 @@ pub fn format_sarif(report: &CloneReport, _config: &OutputConfig) -> anyhow::Res
             "suppression": {
                 "config_files": stats.config_files,
                 "file_comments": stats.file_comments,
-                "inline_functions": stats.inline_functions
+                "inline_functions": stats.inline_functions,
+                "config_functions": stats.config_functions
             }
         });
     }
@@ -1041,7 +1051,12 @@ mod tests {
     // --- Suppression stats output tests ---
 
     fn nonzero_suppression_stats() -> SuppressionStats {
-        SuppressionStats { config_files: 2, file_comments: 1, inline_functions: 3 }
+        SuppressionStats {
+            config_files: 2,
+            file_comments: 1,
+            inline_functions: 3,
+            config_functions: 4,
+        }
     }
 
     #[test]
@@ -1060,6 +1075,7 @@ mod tests {
         assert!(text.contains("2 file(s) by config"));
         assert!(text.contains("1 file(s) by file comment"));
         assert!(text.contains("3 function(s) by inline comment"));
+        assert!(text.contains("4 function(s) by config name"));
     }
 
     #[test]
@@ -1079,6 +1095,30 @@ mod tests {
         assert_eq!(parsed["suppressed"]["config_files"], 2);
         assert_eq!(parsed["suppressed"]["file_comments"], 1);
         assert_eq!(parsed["suppressed"]["inline_functions"], 3);
+        assert_eq!(parsed["suppressed"]["config_functions"], 4);
+    }
+
+    #[test]
+    fn name_suppression_alone_still_reports_the_suppressed_block() {
+        let report = CloneReport {
+            files_scanned: 0,
+            functions: vec![],
+            normalized: vec![],
+            pairs: vec![],
+            containments: vec![],
+            suggestions: vec![],
+            suppression_stats: SuppressionStats {
+                config_functions: 1,
+                ..SuppressionStats::default()
+            },
+        };
+        let config = OutputConfig::default();
+        let json = format_json(&report, &config).expect("format");
+        let parsed: serde_json::Value = serde_json::from_str(&json).expect("valid json");
+        assert_eq!(parsed["suppressed"]["config_functions"], 1);
+        let sarif = format_sarif(&report, &config).expect("format");
+        let parsed: serde_json::Value = serde_json::from_str(&sarif).expect("valid json");
+        assert_eq!(parsed["runs"][0]["properties"]["suppression"]["config_functions"], 1);
     }
 
     #[test]
@@ -1099,5 +1139,6 @@ mod tests {
         assert_eq!(suppression["config_files"], 2);
         assert_eq!(suppression["file_comments"], 1);
         assert_eq!(suppression["inline_functions"], 3);
+        assert_eq!(suppression["config_functions"], 4);
     }
 }

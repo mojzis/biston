@@ -237,6 +237,7 @@ another's body. Off by default; see [Containment](https://mojzis.github.io/bisto
 | Setting | Default | Description |
 |---|---|---|
 | `files` | `[]` | File glob patterns to suppress entirely |
+| `functions` | `[]` | Function name glob patterns to suppress, matched against the bare name (`__init__`, `test_*`) |
 
 ### Example `biston.toml`
 
