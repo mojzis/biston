@@ -355,6 +355,25 @@ fn bodies_left_empty_by_stripping_are_scanned_without_panicking() {
 }
 
 #[test]
+fn bodies_that_only_store_values_are_not_reported() {
+    let config = config_for_file("store_only_bodies.py");
+    let report = biston::scan(&fixtures_path(), &config).unwrap();
+    assert_eq!(report.functions.len(), 4, "fixture should yield four constructors");
+    let pairs: Vec<(usize, usize)> = report
+        .pairs
+        .iter()
+        .map(|p| {
+            (report.functions[p.left].start_line + 1, report.functions[p.right].start_line + 1)
+        })
+        .collect();
+    assert_eq!(
+        pairs,
+        vec![(35, 48)],
+        "only the constructors that build an index pair up; the wiring-only ones must not",
+    );
+}
+
+#[test]
 fn detects_near_miss() {
     let config = config_for_file("near_miss.py");
     let report = biston::scan(&fixtures_path(), &config).unwrap();

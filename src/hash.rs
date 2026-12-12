@@ -14,7 +14,7 @@ pub struct HashedFunction {
     /// below it. A leaf change propagates at most that many levels up, avoiding
     /// the cascade problem where a single change invalidates every ancestor hash.
     pub subtree_hashes: FxHashSet<u64>,
-    /// Whether the body holds at least one statement that actually does something.
+    /// Whether the body holds at least one statement with logic in it.
     ///
     /// A body made up only of a docstring, `pass`, `...` or comments is left with
     /// nothing but the function outline: the prose is dropped outright, and what
@@ -22,7 +22,12 @@ pub struct HashedFunction {
     /// an emptied block, `pass` and `...` are each their own shape — but the
     /// distinction is beside the point, because there is no logic in any of them
     /// to extract. Pairing them is noise, so they are not reportable at all.
-    pub has_executable_body: bool,
+    ///
+    /// The same holds for a body that only stores values on attributes, such as a
+    /// constructor wiring up its dependencies (`self.clock = clock`): every one of
+    /// the same length hashes alike, and there is nothing to extract from it.
+    /// See [`is_plain_store`].
+    pub has_logic: bool,
 }
 
 /// Statement kinds that carry no executable logic.
@@ -61,24 +66,62 @@ pub fn hash_function(
     let mut subtree_hashes = FxHashSet::default();
     let (root_hash, _depth_hashes, _count) =
         hash_node(normalized, min_subtree_nodes, sort_commutative, &mut subtree_hashes, &mut None);
-    HashedFunction {
-        fragment_index,
-        root_hash,
-        subtree_hashes,
-        has_executable_body: has_executable_body(normalized),
-    }
+    HashedFunction { fragment_index, root_hash, subtree_hashes, has_logic: has_logic(normalized) }
 }
 
-/// Whether a normalized function's body holds at least one executable statement.
+/// Whether a normalized function's body holds at least one statement with logic:
+/// one that is neither inert nor a plain store.
 ///
 /// Returns `false` when the function has no `block` child at all — a shape that
 /// carries no logic either way.
-fn has_executable_body(normalized: &NormalizedNode) -> bool {
-    normalized
-        .children
+fn has_logic(normalized: &NormalizedNode) -> bool {
+    body_statements(normalized)
         .iter()
-        .find(|child| child.kind == "block")
-        .is_some_and(|block| block.children.iter().any(|stmt| !is_inert_statement(stmt)))
+        .any(|stmt| !is_inert_statement(stmt) && !is_plain_store(stmt))
+}
+
+/// Values a plain store may hold: a bare name, a literal or an empty container.
+///
+/// Anything else on the right-hand side — a call, an operator, an attribute
+/// lookup, a container with elements — computes something and is kept as logic.
+const STORED_VALUE_KINDS: &[&str] = &[
+    "identifier",
+    "integer",
+    "float",
+    "string",
+    "true",
+    "false",
+    "none",
+    "list",
+    "dictionary",
+    "tuple",
+    "set",
+];
+
+/// Whether a body statement only stores a value on an attribute: `self.x = x`,
+/// `self.x: T = x`, `self.retries = 3`, `self.cache = {}`.
+///
+/// This is how a constructor wires up its dependencies. A body of nothing else
+/// has no logic to extract, and every such body of the same length is an exact
+/// clone of every other, so it is kept out of pairing like an inert one. The
+/// target must be an attribute of a bare name: a subscript store mutates a
+/// container, and a store into a local is not wiring.
+fn is_plain_store(stmt: &NormalizedNode) -> bool {
+    let [assignment] = stmt.children.as_slice() else {
+        return false;
+    };
+    if stmt.kind != "expression_statement" || assignment.kind != "assignment" {
+        return false;
+    }
+    let (target, value) = match assignment.children.as_slice() {
+        [target, value] => (target, value),
+        [target, annotation, value] if annotation.kind == "type" => (target, value),
+        _ => return false,
+    };
+    target.kind == "attribute"
+        && target.children.iter().all(|part| part.kind == "identifier")
+        && STORED_VALUE_KINDS.contains(&value.kind)
+        && value.children.is_empty()
 }
 
 /// Whether a body statement does nothing observable.
@@ -260,6 +303,63 @@ fn hash_node(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whether the first function in `source` holds logic, under default normalization.
+    fn has_logic_in(source: &str) -> bool {
+        let parsed = crate::parse::parse_bytes(source.as_bytes().to_vec(), "x.py".into())
+            .expect("fixture parses");
+        let func = parsed.tree.root_node().child(0).expect("one function");
+        let config = crate::config::NormalizationConfig::default();
+        has_logic(&crate::normalize::normalize_function(func, &parsed.source, &config))
+    }
+
+    #[test]
+    fn a_body_that_only_stores_its_parameters_holds_no_logic() {
+        let source = "def __init__(self, transport, clock):\n    \
+                      self.transport = transport\n    self.clock = clock\n";
+        assert!(!has_logic_in(source), "storing parameters on `self` is wiring, not logic");
+    }
+
+    #[test]
+    fn annotated_and_constant_stores_hold_no_logic_either() {
+        let source = "def __init__(self, ledger):\n    self.ledger: Ledger = ledger\n    \
+                      self.retries = 3\n    self.name = 'billing'\n    self.parent = None\n    \
+                      self.cache = {}\n    self.pending = []\n    self.rate = DEFAULT_RATE\n";
+        assert!(
+            !has_logic_in(source),
+            "a literal, an empty container or a bare name is stored as is"
+        );
+    }
+
+    #[test]
+    fn a_store_that_computes_its_value_is_logic() {
+        let source = "def __init__(self, rows):\n    self.rows = rows\n    self.size = len(rows)\n";
+        assert!(has_logic_in(source), "a call on the right-hand side does something");
+    }
+
+    #[test]
+    fn a_store_of_a_non_empty_container_is_logic() {
+        let source = "def __init__(self, a, b):\n    self.a = a\n    self.pair = [a, b]\n";
+        assert!(has_logic_in(source), "building a container from parameters is not a plain store");
+    }
+
+    #[test]
+    fn a_super_call_next_to_the_stores_is_logic() {
+        let source = "def __init__(self, a, b):\n    super().__init__(a)\n    self.b = b\n";
+        assert!(has_logic_in(source), "only stores are wiring; a call is kept as logic");
+    }
+
+    #[test]
+    fn a_store_into_a_plain_local_is_logic() {
+        let source = "def f(a, b):\n    x = a\n    y = b\n    return x\n";
+        assert!(has_logic_in(source), "only attribute stores count as wiring");
+    }
+
+    #[test]
+    fn a_store_into_a_subscript_is_logic() {
+        let source = "def f(self, key, value):\n    self.data[key] = value\n";
+        assert!(has_logic_in(source), "a subscript store mutates a container");
+    }
 
     fn leaf(kind: &'static str, text: &str) -> NormalizedNode {
         NormalizedNode { kind, text: Some(text.to_owned()), children: vec![], byte_range: None }
