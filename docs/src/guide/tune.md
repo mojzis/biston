@@ -10,11 +10,13 @@ the directive is your reason and is ignored by the parser.
   on the line directly above `def` / `async def`.
 - `# biston: ignore-file -- <reason>` suppresses a whole file. It must appear in
   the first 5 lines.
-- Glob patterns suppress generated or vendored trees, in `biston.toml`:
+- Glob patterns suppress generated or vendored trees, and name patterns every
+  function whose bare name matches (an idiom that repeats by design), in `biston.toml`:
 
 ```toml
 [suppress]
 files = ["generated/**", "migrations/**"]
+functions = ["__init__"]
 ```
 
 - `biston scan --tests-only .` flips the scope to test files instead of

@@ -160,6 +160,8 @@ impl ContainmentConfig {
 #[serde(default)]
 pub struct SuppressConfig {
     pub files: Vec<String>,
+    /// Glob patterns matched against a function's bare name, such as `__init__` or `test_*`.
+    pub functions: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -625,6 +627,7 @@ pub(crate) mod keys {
         assert!(keys.contains("scan.exact_min_lines"), "scan keys should be captured");
         assert!(keys.contains("containment.max_probes_per_function"), "containment keys too");
         assert!(keys.contains("suppress.files"), "suppress keys too");
+        assert!(keys.contains("suppress.functions"), "both suppress keys");
         assert!(
             !keys.contains("output.color"),
             "`color` is #[serde(skip)] and is not a config key",
@@ -935,9 +938,11 @@ min_lines = 5
         let toml_str = r#"
 [suppress]
 files = ["generated/**", "vendor/**"]
+functions = ["__init__", "test_*"]
 "#;
         let config: Config = toml::from_str(toml_str).expect("should parse");
         assert_eq!(config.suppress.files, vec!["generated/**", "vendor/**"]);
+        assert_eq!(config.suppress.functions, vec!["__init__", "test_*"]);
     }
 
     #[test]
@@ -948,6 +953,7 @@ min_lines = 5
 ";
         let config: Config = toml::from_str(toml_str).expect("should parse");
         assert!(config.suppress.files.is_empty());
+        assert!(config.suppress.functions.is_empty(), "no function is suppressed by default");
     }
 
     #[test]

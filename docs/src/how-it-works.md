@@ -42,7 +42,7 @@ Supporting modules:
 | Module | Role |
 |--------|------|
 | `src/config.rs` | TOML config loader (`biston.toml` or `[tool.biston]` in `pyproject.toml`). |
-| `src/suppress.rs` | Config-level file globs plus inline `# biston: ignore` comments. |
+| `src/suppress.rs` | Config-level file globs and function name patterns, plus inline `# biston: ignore` comments. |
 | `src/measure.rs` | The one definition of an executable line and an executable statement — the units every size floor is expressed in. |
 | `src/tier.rs` | Acceptance tiers: which of `exact` / `similar` admits a finding, if either does. |
 | `src/stats.rs` | Aggregate counts used by the `stats` subcommand. |
@@ -166,7 +166,7 @@ The `stats` subcommand shares the pipeline but emits aggregate counts instead of
 
 ## Configuration & suppression
 
-Config lives in `biston.toml` or under `[tool.biston]` in `pyproject.toml`. CLI flags override config values. File-level and function-level suppression is available via config globs or inline `# biston: ignore` / `# biston: ignore-file` comments. Run `biston guide tune` for the reference on every suppression mechanism and every policy key; the foot of any `scan` or `overview` that reports clones points at `biston guide triage`. The full key-by-key reference lives in the [project README](https://github.com/mojzis/biston#configuration).
+Config lives in `biston.toml` or under `[tool.biston]` in `pyproject.toml`. CLI flags override config values. File-level and function-level suppression is available via config globs, function name patterns or inline `# biston: ignore` / `# biston: ignore-file` comments. Run `biston guide tune` for the reference on every suppression mechanism and every policy key; the foot of any `scan` or `overview` that reports clones points at `biston guide triage`. The full key-by-key reference lives in the [project README](https://github.com/mojzis/biston#configuration).
 
 ## Scanning tests
 

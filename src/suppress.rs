@@ -12,6 +12,8 @@ pub struct SuppressionStats {
     pub file_comments: usize,
     /// Individual functions suppressed by `# biston: ignore` comment.
     pub inline_functions: usize,
+    /// Functions suppressed by `[suppress] functions` name patterns.
+    pub config_functions: usize,
 }
 
 /// One-line footer shown at the foot of any report that surfaces clones.
@@ -29,6 +31,11 @@ pub fn suppression_hint() -> &'static str {
 /// Returns true if the file matches any suppress glob pattern in the config.
 pub fn file_suppressed_by_config(path: &Path, root: &Path, config: &SuppressConfig) -> bool {
     matches_any_glob(path, root, &config.files)
+}
+
+/// Returns true if the function's bare name matches any `[suppress] functions` pattern.
+pub fn function_suppressed_by_config(name: &str, config: &SuppressConfig) -> bool {
+    config.functions.iter().any(|pattern| glob_match::glob_match(pattern, name))
 }
 
 /// Returns true if the first 5 lines of `source` contain `# biston: ignore-file`.
@@ -95,7 +102,8 @@ mod tests {
 
     #[test]
     fn config_glob_matches_file() {
-        let config = SuppressConfig { files: vec!["generated/**".to_owned()] };
+        let config =
+            SuppressConfig { files: vec!["generated/**".to_owned()], ..SuppressConfig::default() };
         let root = PathBuf::from("/project");
         let path = PathBuf::from("/project/generated/models.py");
         assert!(file_suppressed_by_config(&path, &root, &config));
@@ -103,10 +111,42 @@ mod tests {
 
     #[test]
     fn config_glob_does_not_match_unrelated_file() {
-        let config = SuppressConfig { files: vec!["generated/**".to_owned()] };
+        let config =
+            SuppressConfig { files: vec!["generated/**".to_owned()], ..SuppressConfig::default() };
         let root = PathBuf::from("/project");
         let path = PathBuf::from("/project/src/main.py");
         assert!(!file_suppressed_by_config(&path, &root, &config));
+    }
+
+    // --- function_suppressed_by_config ---
+
+    fn config_with_functions(patterns: &[&str]) -> SuppressConfig {
+        SuppressConfig {
+            functions: patterns.iter().map(|&p| p.to_owned()).collect(),
+            ..SuppressConfig::default()
+        }
+    }
+
+    #[test]
+    fn config_function_name_matches_exactly() {
+        let config = config_with_functions(&["__init__"]);
+        assert!(function_suppressed_by_config("__init__", &config));
+        assert!(
+            !function_suppressed_by_config("__init_subclass__", &config),
+            "a plain name is not a prefix",
+        );
+    }
+
+    #[test]
+    fn config_function_name_accepts_globs() {
+        let config = config_with_functions(&["test_*"]);
+        assert!(function_suppressed_by_config("test_parses_header", &config));
+        assert!(!function_suppressed_by_config("parse_header", &config));
+    }
+
+    #[test]
+    fn config_empty_function_patterns_match_nothing() {
+        assert!(!function_suppressed_by_config("__init__", &SuppressConfig::default()));
     }
 
     #[test]
