@@ -41,19 +41,20 @@ pub fn find_similar_functions(
 
     // Two independent degeneracy filters, applied before *either* phase.
     //
-    // `has_executable_body`: a body of only docstrings, `pass`, `...` or comments
+    // `has_logic`: a body of only docstrings, `pass`, `...` or comments
     // normalizes to the same tree as every other such body, so exact root-hash
     // matching pairs them all at 1.0. On CPython's `Lib/` that collapses 119
     // unrelated doctest functions into one cluster — 7021 of 14389 reported pairs.
+    // A body that only stores values on attributes (`self.clock = clock`, a
+    // constructor wiring up its dependencies) collides the same way with every
+    // other one of its length, and is filtered by the same flag.
     //
     // `!subtree_hashes.is_empty()`: `minhash_signature` maps the empty set to
     // all-`u64::MAX`, which collides in *every* band, so each such function would
     // become a candidate against every other one — quadratic work for pairs with
     // nothing to compare.
-    let reportable: Vec<&HashedFunction> = functions
-        .iter()
-        .filter(|f| f.has_executable_body && !f.subtree_hashes.is_empty())
-        .collect();
+    let reportable: Vec<&HashedFunction> =
+        functions.iter().filter(|f| f.has_logic && !f.subtree_hashes.is_empty()).collect();
     if reportable.is_empty() {
         return vec![];
     }
@@ -312,7 +313,7 @@ mod tests {
             fragment_index: index,
             root_hash,
             subtree_hashes: FxHashSet::default(),
-            has_executable_body: true,
+            has_logic: true,
         }
     }
 
@@ -321,16 +322,13 @@ mod tests {
             fragment_index: index,
             root_hash,
             subtree_hashes: subtrees.iter().copied().collect(),
-            has_executable_body: true,
+            has_logic: true,
         }
     }
 
     /// A function whose body holds nothing but a docstring, `pass` or comments.
     fn make_inert(index: usize, root_hash: u64, subtrees: &[u64]) -> HashedFunction {
-        HashedFunction {
-            has_executable_body: false,
-            ..make_hashed_with_subtrees(index, root_hash, subtrees)
-        }
+        HashedFunction { has_logic: false, ..make_hashed_with_subtrees(index, root_hash, subtrees) }
     }
 
     // --- Exact match tests ---

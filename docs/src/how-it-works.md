@@ -109,7 +109,7 @@ reported finding is tagged with the tier that accepted it. See
 
 ### What is not reportable
 
-A function whose body is only a docstring, `pass`, `...` or comments is skipped before either phase. Normalization drops the prose outright, so what is left of such a body is the function outline over statements that do nothing — however different the text was. There is no logic in them to extract, so pairing them is noise rather than a finding.
+A function whose body is only a docstring, `pass`, `...` or comments is skipped before either phase. Normalization drops the prose outright, so what is left of such a body is the function outline over statements that do nothing — however different the text was. There is no logic in them to extract, so pairing them is noise rather than a finding. The same goes for a body that only stores values on attributes — a constructor wiring up its dependencies, `self.clock = clock`, with nothing on the right but a bare name, a literal or an empty container: every such body of the same length is an exact clone of every other.
 
 ## Anti-unification
 
